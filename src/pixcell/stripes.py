@@ -52,6 +52,7 @@ class ScrollStripes:
         self._bpp = bpp
         keep_screens, hidden_budget = stripe_cache_policy(self._caps)
         self._encoder = mod.Encoder(zlib_level=3)
+        self._kops_caps_cached = self._build_kops_caps()
         self._layer = mod.StripeLayer(
             viewport,
             self._cell,
@@ -63,7 +64,7 @@ class ScrollStripes:
             bpp=bpp,
         )
 
-    def _kops_caps(self) -> Any:
+    def _build_kops_caps(self) -> Any:
         c = self._caps
         storage = c.fact("kitty.storage_bytes")
         return self._mod.Caps(
@@ -78,6 +79,9 @@ class ScrollStripes:
             cell_h=self._cell[1],
         )
 
+    def _kops_caps(self) -> Any:
+        return self._kops_caps_cached
+
     def invalidate_all(self) -> None:
         self._layer.invalidate_all()
 
@@ -91,15 +95,21 @@ class ScrollStripes:
         render_stripe: Callable[[int, int, int, int], bytes],
     ) -> tuple[bytes, Any]:
         """Emit Kitty APC bytes for ``scroll_y``; ``render_stripe(idx, doc_y0, w, h) -> raw bytes``."""
-        return self._layer.present(self._encoder, scroll_y, doc_h, render_stripe, self._kops_caps())
+        return self._layer.present(self._encoder, scroll_y, doc_h, render_stripe, self._kops_caps_cached)
 
     def present_image(self, scroll_y: int, image: "PILImage") -> tuple[bytes, Any]:
-        """Slice and present a tall PIL image using cached horizontal scroll stripes."""
+        """Slice and present a tall PIL image using cached horizontal scroll stripes.
+
+        Mode conversion (e.g. RGB -> RGBA) runs lazily per newly-uploaded stripe
+        so cached reposition-only scroll frames do zero full-page image work.
+        """
         mode = "RGBA" if self._bpp == 4 else "RGB"
-        src = image if image.mode == mode else image.convert(mode)
+        needs_convert = image.mode != mode
 
         def _slice(_idx: int, doc_y0: int, w: int, h: int) -> bytes:
-            crop = src.crop((0, doc_y0, min(w, src.width), min(doc_y0 + h, src.height)))
+            crop = image.crop((0, doc_y0, min(w, image.width), min(doc_y0 + h, image.height)))
+            if needs_convert:
+                crop = crop.convert(mode)
             if crop.size != (w, h):
                 from PIL import Image as Pillow
 
@@ -108,10 +118,10 @@ class ScrollStripes:
                 crop = padded
             return crop.tobytes()
 
-        return self.present(scroll_y, src.height, _slice)
+        return self.present(scroll_y, image.height, _slice)
 
     def clear(self) -> bytes:
-        return self._layer.clear(self._encoder, self._kops_caps())
+        return self._layer.clear(self._encoder, self._kops_caps_cached)
 
     def close(self) -> None:
         self._layer.close()

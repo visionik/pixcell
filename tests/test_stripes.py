@@ -37,3 +37,30 @@ def test_scroll_stripes_pil_image_cache_hit_on_scroll_back() -> None:
         assert st2.uploaded_stripes == 0
         assert st2.raw_bytes == 0
         assert len(apc2) > 0
+
+
+def test_scroll_stripes_lazy_rgb_to_rgba_and_doctor_json() -> None:
+    import json
+    import os
+    import subprocess
+    import sys
+
+    mod = _load_kittyops()
+    if mod is not None and hasattr(mod, "StripeLayer"):
+        caps = Capabilities(protocol="kitty", terminal="ghostty", version="1.4.0", image_budget=64 * 1024 * 1024)
+        rgb_tall = PILImage.new("RGB", (320, 1024), (20, 40, 60))
+        with ScrollStripes((0, 0, 320, 256), stripe_px=128, caps=caps, cell_px=(10, 20), bpp=4) as stripes:
+            _, st0 = stripes.present_image(0, rgb_tall)
+            assert st0.uploaded_stripes == 2
+            _, st1 = stripes.present_image(0, rgb_tall)
+            assert st1.uploaded_stripes == 0 and st1.raw_bytes == 0
+
+    env = dict(os.environ)
+    env["TERM_PROGRAM"] = "rex"
+    env["REX_SESSION"] = "session:test"
+    out = subprocess.check_output([sys.executable, "-m", "pixcell", "doctor", "--json"], env=env, text=True)
+    doc = json.loads(out)
+    assert doc["ok"] is True
+    assert doc["terminal"] == "rex"
+    assert doc["stripe_policy"]["keep_screens"] == 0
+    assert doc["facts"]["storage_bytes"] == 10_000_000

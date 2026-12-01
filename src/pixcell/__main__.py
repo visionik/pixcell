@@ -222,8 +222,70 @@ def main() -> None:
     Demo().run()
 
 
+def doctor_cli() -> None:
+    """``python -m pixcell doctor [--json] [--no-probe]``: machine-readable terminal & kittyops diagnostics."""
+    import json
+    import os
+
+    from pixcell.probe import _name_from_environment, capabilities_from, detect
+    from pixcell.stripes import stripe_cache_policy
+    from pixcell.textual import _load_kittyops
+
+    args = sys.argv[2:]
+    json_out = "--json" in args
+    no_probe = "--no-probe" in args or not sys.stdout.isatty()
+    if no_probe:
+        caps = capabilities_from(
+            b"",
+            80,
+            24,
+            None,
+            environment_name=_name_from_environment(),
+            tmux=bool(os.environ.get("TMUX")),
+        )
+    else:
+        caps = detect(timeout=0.05)
+    mod = _load_kittyops()
+    keep_screens, hidden_budget = stripe_cache_policy(caps)
+    info = {
+        "ok": True,
+        "terminal": caps.terminal or "unknown",
+        "version": caps.version or "",
+        "protocol": caps.protocol,
+        "tmux": bool(caps.tmux),
+        "chunk_bytes": caps.chunk_bytes,
+        "image_budget": caps.image_budget,
+        "kittyops": {
+            "available": mod is not None,
+            "compression": mod.compression_backend() if (mod and hasattr(mod, "compression_backend")) else "none",
+            "stripe_layer": bool(mod and hasattr(mod, "StripeLayer")),
+        },
+        "stripe_policy": {
+            "keep_screens": keep_screens,
+            "hidden_budget_bytes": hidden_budget,
+        },
+        "facts": {
+            "storage_bytes": caps.fact("kitty.storage_bytes"),
+            "max_escape_bytes": caps.fact("kitty.max_escape_bytes"),
+            "shm": caps.fact("kitty.shm"),
+            "temp_file": caps.fact("kitty.temp_file"),
+            "frame_edit": caps.fact("kitty.frame_edit"),
+            "z_index_patches": caps.fact("kitty.z_index_patches"),
+            "transient_images": caps.fact("kitty.transient_images"),
+        },
+    }
+    if json_out:
+        print(json.dumps(info, separators=(",", ":")))
+    else:
+        print(f"pixcell doctor: terminal={info['terminal']} protocol={info['protocol']} tmux={info['tmux']}")
+        print(f"  kittyops: available={info['kittyops']['available']} backend={info['kittyops']['compression']} stripes={info['kittyops']['stripe_layer']}")
+        print(f"  stripe_policy: keep_screens={keep_screens} hidden_budget={hidden_budget}")
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["live"]:
         live_demo()
+    elif sys.argv[1:2] in (["doctor"], ["caps"]):
+        doctor_cli()
     else:
         main()
