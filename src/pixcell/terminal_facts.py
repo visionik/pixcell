@@ -30,8 +30,14 @@ FACTS: dict[str, Any] = {
     "kitty.placeholders": bool,
     "kitty.frame_edit": bool,
     "kitty.frame_edit_reply": bool,
+    "kitty.frame_edit_zlib": bool,
     "kitty.animation": bool,
     "kitty.shm": bool,
+    "kitty.temp_file": bool,
+    "kitty.transient_images": bool,
+    "kitty.z_index_patches": bool,
+    "kitty.deletes_before_replace": bool,
+    "kitty.inplace_replace_flicker": bool,
     "kitty.max_escape_bytes": int,
     "kitty.storage_bytes": int,
     "kitty.fastest_format": ("zlib", "png", "raw"),
@@ -41,7 +47,7 @@ FACTS: dict[str, Any] = {
 }
 """Every fact key and its type (or its allowed values). See SPEC.md for meanings."""
 
-IDENTITY = ("xtversion", "env", "term_program", "term", "term_substring")
+IDENTITY = ("xtversion", "term_program", "env", "term", "term_substring")
 """Ways to recognise a terminal, best evidence first."""
 
 CONDITIONS = ("version_min", "version_max", "os")
@@ -232,13 +238,13 @@ def identify(
         name, reported = parse_xtversion(xtversion)
         base = next((row for row in base_rows if name in _lower(row.match.get("xtversion"))), None)
         version, how = reported, "xtversion"
-    if base is None:
-        base = next((row for row in base_rows if any(environ.get(var) for var in row.match.get("env", []))), None)
-        how = "env"
     program = environ.get("TERM_PROGRAM", "").lower()
     if base is None and program:
         base = next((row for row in base_rows if program in _lower(row.match.get("term_program"))), None)
         how = "term_program"
+    if base is None:
+        base = next((row for row in base_rows if any(environ.get(var) for var in row.match.get("env", []))), None)
+        how = "env"
     if base is None:
         term = environ.get("TERM", "")
         base = next(

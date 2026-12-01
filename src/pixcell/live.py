@@ -211,18 +211,33 @@ class LiveImage(Image):
                 prev_bytes = self._shown_bytes if self._shown_bytes is not None else self._shown.tobytes()
                 curr_bytes = canvas.tobytes()
                 storage = caps.fact("kitty.storage_bytes")
-                kcaps = kops_mod.Caps(
-                    max_escape_bytes=caps.chunk_bytes,
-                    storage_bytes=storage if isinstance(storage, int) and storage > 0 else 0,
-                    frame_edit=True,
-                    frame_edit_zlib=True,
-                    compose=(caps.animation == "native"),
-                    shm=False,
-                    placeholders=True,
-                    allow_scroll_compose=(caps.animation == "native"),
-                    af_max_coverage=1.01,
-                    af_max_pixels=canvas.width * canvas.height,
-                )
+                cw, ch = cell_size()
+                caps_kwargs: dict[str, Any] = {
+                    "max_escape_bytes": caps.chunk_bytes,
+                    "storage_bytes": storage if isinstance(storage, int) and storage > 0 else 0,
+                    "frame_edit": True,
+                    "frame_edit_zlib": True,
+                    "compose": (caps.animation == "native"),
+                    "shm": False,
+                    "placeholders": True,
+                    "allow_scroll_compose": (caps.animation == "native"),
+                    "af_max_coverage": 1.01,
+                    "af_max_pixels": canvas.width * canvas.height,
+                }
+                # Hydrate extended libkittyops >= 0.2.1 fields when available.
+                kops_fields = getattr(kops_mod.Caps, "__dataclass_fields__", {})
+                for key, val in (
+                    ("temp_file", caps.fact("kitty.temp_file") is True),
+                    ("transient_images", caps.fact("kitty.transient_images") is True),
+                    ("tmux_passthrough", bool(caps.tmux)),
+                    ("z_index_patches", caps.fact("kitty.z_index_patches") is True),
+                    ("deletes_before_replace", caps.fact("kitty.deletes_before_replace") is True),
+                    ("cell_w", cw),
+                    ("cell_h", ch),
+                ):
+                    if key in kops_fields:
+                        caps_kwargs[key] = val
+                kcaps = kops_mod.Caps(**caps_kwargs)
                 apc_bytes, _stats = kops_enc.encode_frame(
                     self._image_id, prev_bytes, curr_bytes, canvas.width, canvas.height, 3, kcaps
                 )
